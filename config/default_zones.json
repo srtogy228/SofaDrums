@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "description": "Дефолтная раскладка 9 ударных зон SofaDrums в нормализованных координатах [0..1]",
+  "zones": [
+    {
+      "id": "crash_1",
+      "label": "CRASH 1",
+      "color_bgr": [110, 210, 255],
+      "midi_note": 49,
+      "cooldown_ms": 110,
+      "require_audio_gate": false,
+      "polygon": [[0.06, 0.12], [0.24, 0.12], [0.26, 0.30], [0.05, 0.30]]
+    },
+    {
+      "id": "crash_2",
+      "label": "CRASH 2",
+      "color_bgr": [140, 225, 255],
+      "midi_note": 57,
+      "cooldown_ms": 110,
+      "require_audio_gate": false,
+      "polygon": [[0.76, 0.12], [0.94, 0.12], [0.95, 0.30], [0.74, 0.30]]
+    },
+    {
+      "id": "hi_hat",
+      "label": "HI-HAT",
+      "color_bgr": [80, 235, 200],
+      "midi_note": 42,
+      "cooldown_ms": 70,
+      "require_audio_gate": false,
+      "polygon": [[0.04, 0.34], [0.23, 0.34], [0.24, 0.54], [0.04, 0.54]]
+    },
+    {
+      "id": "rack_tom",
+      "label": "RACK TOM",
+      "color_bgr": [255, 175, 85],
+      "midi_note": 48,
+      "cooldown_ms": 80,
+      "require_audio_gate": true,
+      "polygon": [[0.34, 0.28], [0.58, 0.28], [0.58, 0.48], [0.34, 0.48]]
+    },
+    {
+      "id": "ride",
+      "label": "RIDE",
+      "color_bgr": [90, 215, 165],
+      "midi_note": 51,
+      "cooldown_ms": 85,
+      "require_audio_gate": false,
+      "polygon": [[0.74, 0.34], [0.95, 0.34], [0.95, 0.54], [0.74, 0.54]]
+    },
+    {
+      "id": "snare",
+      "label": "SNARE",
+      "color_bgr": [95, 115, 255],
+      "midi_note": 38,
+      "cooldown_ms": 65,
+      "require_audio_gate": true,
+      "polygon": [[0.25, 0.48], [0.49, 0.48], [0.49, 0.70], [0.25, 0.70]]
+    },
+    {
+      "id": "floor_tom",
+      "label": "FLOOR TOM",
+      "color_bgr": [235, 130, 180],
+      "midi_note": 43,
+      "cooldown_ms": 85,
+      "require_audio_gate": true,
+      "polygon": [[0.52, 0.48], [0.74, 0.48], [0.74, 0.70], [0.52, 0.70]]
+    },
+    {
+      "id": "left_kick",
+      "label": "LEFT KICK",
+      "color_bgr": [80, 165, 255],
+      "midi_note": 35,
+      "cooldown_ms": 85,
+      "require_audio_gate": false,
+      "polygon": [[0.24, 0.74], [0.46, 0.74], [0.46, 0.96], [0.24, 0.96]]
+    },
+    {
+      "id": "right_kick",
+      "label": "RIGHT KICK",
+      "color_bgr": [70, 140, 255],
+      "midi_note": 36,
+      "cooldown_ms": 85,
+      "require_audio_gate": false,
+      "polygon": [[0.52, 0.74], [0.74, 0.74], [0.74, 0.96], [0.52, 0.96]]
+    }
+  ]
+}
