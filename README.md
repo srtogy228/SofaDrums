@@ -60,6 +60,9 @@ python3 -m sofa_drums calibrate --camera 0 --out config/my_sofa_zones.json
 
 # 4. Запустить живую установку
 python3 -m sofa_drums run --zones config/my_sofa_zones.json --preset METAL --take "TAKE 02" --export
+
+# 5. Играть барабанами GarageBand на macOS (через CoreMIDI, без встроенных заглушек)
+./run_garageband.command
 ```
 
 Горячие клавиши в окне `SOFA DRUMS`:

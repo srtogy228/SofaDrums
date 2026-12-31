@@ -90,14 +90,16 @@ def _cmd_run(args: argparse.Namespace, cfg: AppConfig) -> int:
 
     zone_map = ZoneMap.default(zones_path)
     bank = SampleBank(samples_dir=samples_dir, sample_rate=cfg.sample_rate, auto_generate=True)
+    midi_enabled = cfg.midi_enabled or args.midi or args.midi_only
     audio = AudioEngine(
         sample_bank=bank,
         sample_rate=cfg.sample_rate,
         blocksize=cfg.audio_blocksize,
         output_device=cfg.audio_output_device,
+        headless=args.midi_only,
     )
     midi = MidiOutput(
-        enabled=cfg.midi_enabled or args.midi,
+        enabled=midi_enabled,
         port_name=cfg.midi_port,
         channel=cfg.midi_channel,
     )
@@ -129,7 +131,12 @@ def _cmd_run(args: argparse.Namespace, cfg: AppConfig) -> int:
 
     start_ts = time.perf_counter()
     audio.start()
-    midi.open()
+    midi_connected = midi.open()
+    if args.midi_only and not midi_connected:
+        print(
+            "Предупреждение: не удалось открыть виртуальный MIDI-порт. "
+            "Проверьте установку mido и python-rtmidi."
+        )
     mic_active = mic.start(start_time=start_ts) if fusion_mode == "hybrid" else False
     if fusion_mode == "hybrid" and not mic_active:
         print(
@@ -148,7 +155,8 @@ def _cmd_run(args: argparse.Namespace, cfg: AppConfig) -> int:
 
     print(
         f"SofaDrums запущен | mode={fusion_mode} | mic={'ON' if mic_active else 'OFF'} | "
-        f"audio_buf≈{audio.estimated_buffer_latency_ms()}ms"
+        f"midi={'ON (' + cfg.midi_port + ')' if midi_connected else 'OFF'} | "
+        f"audio={'MUTED (MIDI-only)' if args.midi_only else f'buf≈{audio.estimated_buffer_latency_ms()}ms'}"
     )
     print("Горячие клавиши: [Tab/M] режим HUD | [E] экспорт JSON+MIDI | [Q/Esc] выход")
 
@@ -232,6 +240,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--preset", type=str, default=None, help="Имя пресета в HUD")
     p_run.add_argument("--take", type=str, default=None, help="Имя тейка в HUD")
     p_run.add_argument("--midi", action="store_true", help="Включить виртуальный MIDI-выход")
+    p_run.add_argument(
+        "--midi-only",
+        action="store_true",
+        help="Только MIDI-выход (например, для GarageBand / Logic) без встроенных сэмплов",
+    )
     p_run.add_argument("--export", action="store_true", help="Сохранить JSON и MIDI при выходе")
 
     return parser
