@@ -236,22 +236,19 @@ class CameraStream:
 
 
 class ZoneMotionDetector:
-    """Детектор ударов по локальной энергии движения внутри каждой из 9 зон (без маркеров и по воздуху)."""
+    """Отслеживает локальное движение в 9 зонах и сопоставляет его с физическим стуком микрофона."""
 
     def __init__(
         self,
         zone_map: ZoneMap,
-        motion_threshold: float = 0.055,
-        delta_threshold: float = 0.025,
-        cooldown_ms: float = 150.0,
+        motion_threshold: float = 0.02,
+        cooldown_ms: float = 110.0,
     ) -> None:
         self._zone_map = zone_map
         self._motion_threshold = motion_threshold
-        self._delta_threshold = delta_threshold
         self._cooldown_s = cooldown_ms / 1000.0
         self._prev_gray: Any = None
-        self._prev_energy: Dict[DrumZoneId, float] = {}
-        self._armed: Dict[DrumZoneId, bool] = {}
+        self._energy: Dict[DrumZoneId, float] = {}
         self._last_hit_s: Dict[DrumZoneId, float] = {}
         self._cached_size: Tuple[int, int] = (0, 0)
         self._zone_masks: Dict[DrumZoneId, Tuple[Any, int]] = {}
@@ -274,12 +271,11 @@ class ZoneMotionDetector:
             self._zone_masks[zone.zone_id] = (mask, area)
         self._cached_size = (width, height)
 
-    def detect_hits(self, frame_bgr: Any, now_s: float) -> List[HitEvent]:
-        """Анализирует всплеск движения внутри каждой из 9 зон и возвращает события ударов."""
+    def update_motion(self, frame_bgr: Any) -> Dict[DrumZoneId, float]:
+        """Обновляет карту энергии движения по 9 зонам (с коротким затуханием для синхронизации с аудио)."""
         import cv2  # type: ignore
         import numpy as np  # type: ignore
 
-        # Сжимаем кадр до 320x180 для сверхбыстрого анализа (< 0.5 мс)
         small_w, small_h = 320, 180
         small = cv2.resize(frame_bgr, (small_w, small_h), interpolation=cv2.INTER_AREA)
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
@@ -287,60 +283,63 @@ class ZoneMotionDetector:
 
         if self._prev_gray is None:
             self._prev_gray = gray
-            return []
+            return dict(self._energy)
 
         self._ensure_masks(small_w, small_h)
         diff = cv2.absdiff(self._prev_gray, gray)
         self._prev_gray = gray
-        _, active_px = cv2.threshold(diff, 22, 255, cv2.THRESH_BINARY)
+        _, active_px = cv2.threshold(diff, 20, 255, cv2.THRESH_BINARY)
 
-        events: List[HitEvent] = []
         for zone in self._zone_map.zones:
             mask, area = self._zone_masks[zone.zone_id]
             zone_motion = cv2.bitwise_and(active_px, mask)
-            energy = float(np.count_nonzero(zone_motion)) / float(area)
-            prev_e = self._prev_energy.get(zone.zone_id, 0.0)
-            self._prev_energy[zone.zone_id] = energy
-            delta = energy - prev_e
+            instant = float(np.count_nonzero(zone_motion)) / float(area)
+            # Сохраняем короткий пик (~2 кадра), чтобы не потерять зону при рассинхроне аудио/видео ~20 мс
+            prev = self._energy.get(zone.zone_id, 0.0)
+            self._energy[zone.zone_id] = max(instant, prev * 0.55)
 
-            # Перевзводим зону, когда движение в ней стихло
-            if energy < self._motion_threshold * 0.65:
-                self._armed[zone.zone_id] = True
+        return dict(self._energy)
 
-            is_armed = self._armed.get(zone.zone_id, True)
+    def match_audio_hit(self, audio_peak: float, now_s: float) -> Optional[HitEvent]:
+        """При физическом стуке (AudioTransient) выбирает зону с максимальным движением."""
+        best_zone = None
+        best_energy = self._motion_threshold
+
+        for zone in self._zone_map.zones:
+            energy = self._energy.get(zone.zone_id, 0.0)
             cooldown_s = max(self._cooldown_s, zone.cooldown_ms / 1000.0)
             last_hit = self._last_hit_s.get(zone.zone_id, -10.0)
+            if (now_s - last_hit) < cooldown_s:
+                continue
+            if energy > best_energy:
+                best_energy = energy
+                best_zone = zone
 
-            if (
-                is_armed
-                and energy >= self._motion_threshold
-                and delta >= self._delta_threshold
-                and (now_s - last_hit) >= cooldown_s
-            ):
-                self._armed[zone.zone_id] = False
-                self._last_hit_s[zone.zone_id] = now_s
+        if best_zone is None:
+            return None
 
-                norm = min(1.0, (energy - self._motion_threshold) / 0.28 + 0.25)
-                velocity = max(35, min(127, int(round(35 + (norm ** 0.8) * 92))))
-                effector = (
-                    EffectorKind.LEFT_FOOT
-                    if zone.zone_id == DrumZoneId.LEFT_KICK
-                    else EffectorKind.RIGHT_FOOT
-                    if zone.zone_id == DrumZoneId.RIGHT_KICK
-                    else EffectorKind.RIGHT_STICK
-                )
-                events.append(
-                    HitEvent(
-                        timestamp_s=now_s,
-                        zone_id=zone.zone_id,
-                        effector=effector,
-                        velocity=velocity,
-                        midi_note=zone.midi_note,
-                        source="cv_zone_motion",
-                        cv_speed=round(energy * 10.0, 3),
-                        audio_peak=0.0,
-                        latency_ms=0.0,
-                    )
-                )
+        self._last_hit_s[best_zone.zone_id] = now_s
+        # Комбинируем реальную громкость физического удара (70%) и интенсивность движения (30%)
+        norm_audio = max(0.0, min(1.0, audio_peak))
+        norm_motion = max(0.0, min(1.0, best_energy / 0.25))
+        combined = 0.70 * norm_audio + 0.30 * norm_motion
+        velocity = max(1, min(127, int(round(1 + (combined ** 0.85) * 126))))
 
-        return events
+        effector = (
+            EffectorKind.LEFT_FOOT
+            if best_zone.zone_id == DrumZoneId.LEFT_KICK
+            else EffectorKind.RIGHT_FOOT
+            if best_zone.zone_id == DrumZoneId.RIGHT_KICK
+            else EffectorKind.RIGHT_STICK
+        )
+        return HitEvent(
+            timestamp_s=now_s,
+            zone_id=best_zone.zone_id,
+            effector=effector,
+            velocity=velocity,
+            midi_note=best_zone.midi_note,
+            source="hybrid_audio_zone",
+            cv_speed=round(best_energy * 10.0, 3),
+            audio_peak=round(norm_audio, 4),
+            latency_ms=0.0,
+        )

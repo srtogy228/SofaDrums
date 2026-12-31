@@ -181,14 +181,21 @@ def _cmd_run(args: argparse.Namespace, cfg: AppConfig) -> int:
                 continue
 
             now_s = time.perf_counter() - start_ts
-            for tr in mic.drain():
+            transients = mic.drain()
+            for tr in transients:
                 detector.feed_transient(tr)
 
+            zone_motion.update_motion(frame)
             observations = tracker.process_frame(frame, now_s)
             hits = detector.process_observations(observations, now_s)
-            # Всегда дополнительно слушаем локальный всплеск движения в 9 зонах (игра по воздуху без маркеров)
-            if not hits:
-                hits = zone_motion.detect_hits(frame, now_s)
+
+            # Без игры по воздуху: если микрофон зафиксировал физический стук,
+            # определяем активную зону по локальному движению в момент контакта
+            if not hits and transients:
+                peak_tr = max(transients, key=lambda t: t.amplitude)
+                audio_hit = zone_motion.match_audio_hit(peak_tr.amplitude, now_s)
+                if audio_hit is not None:
+                    hits.append(audio_hit)
 
             key = cv2.waitKey(1) & 0xFF
             if ord("1") <= key <= ord("9"):

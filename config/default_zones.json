@@ -8,7 +8,7 @@
       "color_bgr": [56, 140, 242],
       "midi_note": 49,
       "cooldown_ms": 110,
-      "require_audio_gate": false,
+      "require_audio_gate": true,
       "polygon": [[0.24, 0.08], [0.40, 0.08], [0.40, 0.22], [0.24, 0.22]]
     },
     {
@@ -17,7 +17,7 @@
       "color_bgr": [88, 215, 233],
       "midi_note": 57,
       "cooldown_ms": 110,
-      "require_audio_gate": false,
+      "require_audio_gate": true,
       "polygon": [[0.60, 0.20], [0.76, 0.20], [0.76, 0.36], [0.60, 0.36]]
     },
     {
@@ -26,7 +26,7 @@
       "color_bgr": [66, 185, 244],
       "midi_note": 42,
       "cooldown_ms": 70,
-      "require_audio_gate": false,
+      "require_audio_gate": true,
       "polygon": [[0.18, 0.22], [0.34, 0.22], [0.34, 0.36], [0.18, 0.36]]
     },
     {
@@ -44,7 +44,7 @@
       "color_bgr": [146, 106, 232],
       "midi_note": 51,
       "cooldown_ms": 85,
-      "require_audio_gate": false,
+      "require_audio_gate": true,
       "polygon": [[0.52, 0.48], [0.72, 0.48], [0.72, 0.66], [0.52, 0.66]]
     },
     {
@@ -71,7 +71,7 @@
       "color_bgr": [226, 144, 74],
       "midi_note": 35,
       "cooldown_ms": 85,
-      "require_audio_gate": false,
+      "require_audio_gate": true,
       "polygon": [[0.14, 0.66], [0.30, 0.66], [0.30, 0.84], [0.14, 0.84]]
     },
     {
@@ -80,7 +80,7 @@
       "color_bgr": [240, 201, 76],
       "midi_note": 36,
       "cooldown_ms": 85,
-      "require_audio_gate": false,
+      "require_audio_gate": true,
       "polygon": [[0.20, 0.82], [0.40, 0.82], [0.40, 0.98], [0.20, 0.98]]
     }
   ]
