@@ -137,6 +137,10 @@ class AudioEngine:
     def is_hardware_active(self) -> bool:
         return self._stream is not None
 
+    @property
+    def last_error(self) -> Optional[str]:
+        return getattr(self, "_last_error", None)
+
     def start(self) -> None:
         """Открывает аудиопоток sounddevice (если не headless и библиотека установлена)."""
         if self._headless:
@@ -165,20 +169,35 @@ class AudioEngine:
             np.tanh(mix, out=mix)
             outdata[:, 0] = mix
 
-        try:
-            self._stream = sd.OutputStream(
-                samplerate=self._sample_rate,
-                blocksize=self._blocksize,
-                channels=1,
-                dtype="float32",
-                device=self._output_device,
-                latency="low",
-                callback=callback,
-            )
-            self._stream.start()
-        except Exception:
-            self._stream = None
-            self._headless = True
+        self._last_error: Optional[str] = None
+        # Пробуем минимальный blocksize, затем более безопасные значения для CoreAudio/macOS
+        attempts = [
+            (self._sample_rate, self._blocksize, "low"),
+            (self._sample_rate, 256, "low"),
+            (self._sample_rate, 0, None),
+        ]
+        for sr, bsize, lat in attempts:
+            try:
+                kwargs: Dict[str, Any] = {
+                    "samplerate": sr,
+                    "blocksize": bsize,
+                    "channels": 1,
+                    "dtype": "float32",
+                    "device": self._output_device,
+                    "callback": callback,
+                }
+                if lat is not None:
+                    kwargs["latency"] = lat
+                self._stream = sd.OutputStream(**kwargs)
+                self._stream.start()
+                self._blocksize = bsize or 256
+                self._last_error = None
+                return
+            except Exception as exc:
+                self._last_error = str(exc)
+                self._stream = None
+
+        self._headless = True
 
     def trigger(self, zone_id: DrumZoneId, velocity: int) -> Optional[TriggerRecord]:
         """Запускает воспроизведение сэмпла с учётом velocity и round-robin."""

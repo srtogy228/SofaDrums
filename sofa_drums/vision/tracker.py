@@ -7,7 +7,8 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-from sofa_drums.models import EffectorKind, TrackerObservation
+from sofa_drums.models import DrumZoneId, EffectorKind, HitEvent, TrackerObservation
+from sofa_drums.vision.zones import ZoneMap
 
 
 @dataclass
@@ -232,3 +233,114 @@ class CameraStream:
         if self._cap is not None:
             self._cap.release()
             self._cap = None
+
+
+class ZoneMotionDetector:
+    """Детектор ударов по локальной энергии движения внутри каждой из 9 зон (без маркеров и по воздуху)."""
+
+    def __init__(
+        self,
+        zone_map: ZoneMap,
+        motion_threshold: float = 0.055,
+        delta_threshold: float = 0.025,
+        cooldown_ms: float = 150.0,
+    ) -> None:
+        self._zone_map = zone_map
+        self._motion_threshold = motion_threshold
+        self._delta_threshold = delta_threshold
+        self._cooldown_s = cooldown_ms / 1000.0
+        self._prev_gray: Any = None
+        self._prev_energy: Dict[DrumZoneId, float] = {}
+        self._armed: Dict[DrumZoneId, bool] = {}
+        self._last_hit_s: Dict[DrumZoneId, float] = {}
+        self._cached_size: Tuple[int, int] = (0, 0)
+        self._zone_masks: Dict[DrumZoneId, Tuple[Any, int]] = {}
+
+    def _ensure_masks(self, width: int, height: int) -> None:
+        if self._cached_size == (width, height) and self._zone_masks:
+            return
+        import cv2  # type: ignore
+        import numpy as np  # type: ignore
+
+        self._zone_masks.clear()
+        for zone in self._zone_map.zones:
+            mask = np.zeros((height, width), dtype=np.uint8)
+            pts = np.array(
+                [[int(px * width), int(py * height)] for px, py in zone.polygon],
+                dtype=np.int32,
+            )
+            cv2.fillPoly(mask, [pts], 255)
+            area = max(1, int(np.count_nonzero(mask)))
+            self._zone_masks[zone.zone_id] = (mask, area)
+        self._cached_size = (width, height)
+
+    def detect_hits(self, frame_bgr: Any, now_s: float) -> List[HitEvent]:
+        """Анализирует всплеск движения внутри каждой из 9 зон и возвращает события ударов."""
+        import cv2  # type: ignore
+        import numpy as np  # type: ignore
+
+        # Сжимаем кадр до 320x180 для сверхбыстрого анализа (< 0.5 мс)
+        small_w, small_h = 320, 180
+        small = cv2.resize(frame_bgr, (small_w, small_h), interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        gray = cv2.GaussianBlur(gray, (5, 5), 0)
+
+        if self._prev_gray is None:
+            self._prev_gray = gray
+            return []
+
+        self._ensure_masks(small_w, small_h)
+        diff = cv2.absdiff(self._prev_gray, gray)
+        self._prev_gray = gray
+        _, active_px = cv2.threshold(diff, 22, 255, cv2.THRESH_BINARY)
+
+        events: List[HitEvent] = []
+        for zone in self._zone_map.zones:
+            mask, area = self._zone_masks[zone.zone_id]
+            zone_motion = cv2.bitwise_and(active_px, mask)
+            energy = float(np.count_nonzero(zone_motion)) / float(area)
+            prev_e = self._prev_energy.get(zone.zone_id, 0.0)
+            self._prev_energy[zone.zone_id] = energy
+            delta = energy - prev_e
+
+            # Перевзводим зону, когда движение в ней стихло
+            if energy < self._motion_threshold * 0.65:
+                self._armed[zone.zone_id] = True
+
+            is_armed = self._armed.get(zone.zone_id, True)
+            cooldown_s = max(self._cooldown_s, zone.cooldown_ms / 1000.0)
+            last_hit = self._last_hit_s.get(zone.zone_id, -10.0)
+
+            if (
+                is_armed
+                and energy >= self._motion_threshold
+                and delta >= self._delta_threshold
+                and (now_s - last_hit) >= cooldown_s
+            ):
+                self._armed[zone.zone_id] = False
+                self._last_hit_s[zone.zone_id] = now_s
+
+                norm = min(1.0, (energy - self._motion_threshold) / 0.28 + 0.25)
+                velocity = max(35, min(127, int(round(35 + (norm ** 0.8) * 92))))
+                effector = (
+                    EffectorKind.LEFT_FOOT
+                    if zone.zone_id == DrumZoneId.LEFT_KICK
+                    else EffectorKind.RIGHT_FOOT
+                    if zone.zone_id == DrumZoneId.RIGHT_KICK
+                    else EffectorKind.RIGHT_STICK
+                )
+                events.append(
+                    HitEvent(
+                        timestamp_s=now_s,
+                        zone_id=zone.zone_id,
+                        effector=effector,
+                        velocity=velocity,
+                        midi_note=zone.midi_note,
+                        source="cv_zone_motion",
+                        cv_speed=round(energy * 10.0, 3),
+                        audio_peak=0.0,
+                        latency_ms=0.0,
+                    )
+                )
+
+        return events

@@ -14,11 +14,12 @@ from sofa_drums.audio.sample_generator import generate_synthetic_kit
 from sofa_drums.audio.transient import MicrophoneMonitor, TransientDetector
 from sofa_drums.config import AppConfig
 from sofa_drums.fusion.detector import HitFusionDetector
+from sofa_drums.models import ALL_ZONES_ORDERED, EffectorKind, HitEvent
 from sofa_drums.recording.session import SessionRecorder
 from sofa_drums.replay.mock_runner import build_demo_sequence, run_replay
 from sofa_drums.ui.hud import HudRenderer
 from sofa_drums.vision.calibration import CalibrationWizard
-from sofa_drums.vision.tracker import CameraStream, ColorMarkerTracker
+from sofa_drums.vision.tracker import CameraStream, ColorMarkerTracker, ZoneMotionDetector
 from sofa_drums.vision.zones import ZoneMap
 
 
@@ -117,6 +118,7 @@ def _cmd_run(args: argparse.Namespace, cfg: AppConfig) -> int:
         default_cooldown_ms=cfg.cooldown_ms,
     )
     tracker = ColorMarkerTracker()
+    zone_motion = ZoneMotionDetector(zone_map=zone_map)
     hud = HudRenderer(zone_map=zone_map)
     recorder = SessionRecorder(
         preset_name=args.preset or cfg.preset_name,
@@ -153,12 +155,21 @@ def _cmd_run(args: argparse.Namespace, cfg: AppConfig) -> int:
         )
     camera.open()
 
+    if not args.midi_only and not audio.is_hardware_active:
+        print(
+            f"Предупреждение: аудиовыход не открылся ({audio.last_error or 'нет устройства'}). "
+            "Проверьте громкость/устройство вывода macOS."
+        )
+
     print(
         f"SofaDrums запущен | mode={fusion_mode} | mic={'ON' if mic_active else 'OFF'} | "
         f"midi={'ON (' + cfg.midi_port + ')' if midi_connected else 'OFF'} | "
-        f"audio={'MUTED (MIDI-only)' if args.midi_only else f'buf≈{audio.estimated_buffer_latency_ms()}ms'}"
+        f"audio={'MUTED (MIDI-only)' if args.midi_only else ('ON buf≈' + str(audio.estimated_buffer_latency_ms()) + 'ms' if audio.is_hardware_active else 'OFF')}"
     )
-    print("Горячие клавиши: [Tab/M] режим HUD | [E] экспорт JSON+MIDI | [Q/Esc] выход")
+    print(
+        "Горячие клавиши: [1-9] тест барабанов | [Tab/M] режим HUD | "
+        "[H] cv_only/hybrid | [E] экспорт JSON+MIDI | [Q/Esc] выход"
+    )
 
     window_name = "SOFA DRUMS"
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
@@ -175,6 +186,25 @@ def _cmd_run(args: argparse.Namespace, cfg: AppConfig) -> int:
 
             observations = tracker.process_frame(frame, now_s)
             hits = detector.process_observations(observations, now_s)
+            # Всегда дополнительно слушаем локальный всплеск движения в 9 зонах (игра по воздуху без маркеров)
+            if not hits:
+                hits = zone_motion.detect_hits(frame, now_s)
+
+            key = cv2.waitKey(1) & 0xFF
+            if ord("1") <= key <= ord("9"):
+                z_id = ALL_ZONES_ORDERED[key - ord("1")]
+                z_poly = zone_map.get(z_id)
+                hits.append(
+                    HitEvent(
+                        timestamp_s=now_s,
+                        zone_id=z_id,
+                        effector=EffectorKind.RIGHT_FOOT if z_id.is_foot_zone else EffectorKind.RIGHT_STICK,
+                        velocity=108,
+                        midi_note=z_poly.midi_note,
+                        source="keyboard_test",
+                    )
+                )
+
             for hit in hits:
                 audio.trigger(hit.zone_id, hit.velocity)
                 midi.send_hit(hit)
@@ -185,11 +215,20 @@ def _cmd_run(args: argparse.Namespace, cfg: AppConfig) -> int:
             rendered = hud.render(frame, recorder.metrics, now_s)
             cv2.imshow(window_name, rendered)
 
-            key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
                 break
             if key in (9, ord("m")):
                 hud.toggle_mode()
+            if key == ord("h"):
+                fusion_mode = "hybrid" if fusion_mode == "cv_only" else "cv_only"
+                detector = HitFusionDetector(
+                    zone_map=zone_map,
+                    mode=fusion_mode,
+                    cv_min_velocity=cfg.cv_min_velocity,
+                    transient_window_ms=cfg.transient_window_ms,
+                    default_cooldown_ms=cfg.cooldown_ms,
+                )
+                print(f"Режим переключён на: {fusion_mode}")
             if key == ord("e"):
                 stamp = int(time.time())
                 j_path = recorder.export_json(cfg.recordings_dir / f"session_{stamp}.json")
