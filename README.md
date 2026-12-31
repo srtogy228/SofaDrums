@@ -63,6 +63,9 @@ python3 -m sofa_drums run --zones config/my_sofa_zones.json --preset METAL --tak
 
 # 5. Играть барабанами GarageBand на macOS (через CoreMIDI, без встроенных заглушек)
 ./run_garageband.command
+
+# 6. Собрать нативное macOS-приложение SofaDrums.app с иконкой для Finder / Dock
+./scripts/build_mac_app.sh
 ```
 
 Горячие клавиши в окне `SOFA DRUMS`:

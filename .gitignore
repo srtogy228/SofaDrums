@@ -12,6 +12,7 @@ dist/
 .env
 assets/samples/
 recordings/
+SofaDrums.app/
 
 # IDE / OS
 .DS_Store
