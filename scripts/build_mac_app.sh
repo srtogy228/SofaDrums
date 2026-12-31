@@ -94,18 +94,7 @@ EOF
 
 cat > "$APP_DIR/Contents/MacOS/SofaDrums" <<EOF
 #!/bin/zsh
-set -euo pipefail
-LOG_FILE="/tmp/sofa_drums_app.log"
-PROJECT_DIR="$PROJECT_DIR"
-cd "\$PROJECT_DIR"
-
-{
-  echo "=== SofaDrums launch \$(date) ==="
-  if [ ! -f "assets/samples/manifest.json" ]; then
-    .venv/bin/python -m sofa_drums generate-samples
-  fi
-  exec .venv/bin/python -m sofa_drums run "\$@"
-} >>"\$LOG_FILE" 2>&1
+open -a Terminal "$PROJECT_DIR/run_mac.command"
 EOF
 chmod +x "$APP_DIR/Contents/MacOS/SofaDrums"
 
